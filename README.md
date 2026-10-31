@@ -5,6 +5,31 @@ VOLT is an end-to-end, open-source compiler framework for the Vortex open-source
 
 The figure shows an overview of VOLT, with the modules extended or introduced by VOLT highlighted in blue.
 
+## Vortex 3.0 Support (Vortex Tutorial 2026)
+
+The submodules now track Vortex 3.0:
+
+| Submodule | Branch | Commit |
+|---|---|---|
+| `vortex` | `master` (Vortex 3.0) | `50cb17454` |
+| `pocl` | `vortex_3.x` | `5e06f2f44` |
+| `cupbop` | `vortex3.0` | `d289d365f` |
+| LLVM | `vortexgpgpu/llvm` `vortex_3.x` | prebuilt LLVM 20 from the Vortex toolchain (`ci/toolchain_install.sh --llvm`) |
+
+Build and test everything (OpenCL through PoCL, CUDA through CuPBoP, both on SimX):
+
+```bash
+git clone --recurse-submodules https://github.com/vortexgpgpu/Volt.git
+cd Volt/tests/vortex26_tutorial
+./build.sh          # Vortex 3.0 + toolchain, PoCL, CuPBoP
+./run_opencl.sh     # 33 OpenCL benchmarks  -> total=33 pass=33 fail=0
+./run_cuda.sh       # 24 CUDA examples      -> total=24 pass=24 fail=0
+```
+
+See [tests/vortex26_tutorial/README.md](tests/vortex26_tutorial/README.md) for dependencies, options, and the mapping of Volt's divergence options to LLVM `vortex_3.x`.
+
+> **CC'26 artifact (Vortex 2.x, Volt LLVM 18):** use the `v1.0` tag (`git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git`) and follow [tests/cc26_ae/README.md](tests/cc26_ae/README.md). The "Build Toolchain (Vortex v2)" section below describes that version.
+
 ## Citation and Presentation Materials
 ### Vortex Tutorials
 - https://vortex.cc.gatech.edu/
@@ -30,6 +55,8 @@ series = {CC '26}
 ```
 
 ## Build Toolchain (Vortex v2, 64-bit)
+
+> This section and "Test Toolchain" below apply to the CC'26 version (`v1.0` tag: Vortex 2.x, PoCL `volt`, Volt LLVM 18). For Vortex 3.0, see [Vortex 3.0 Support](#vortex-30-support-vortex-tutorial-2026).
 
 ### 1. Folder structure
 

@@ -1,15 +1,15 @@
 [submodule "vortex"]
 	path = vortex
 	url = https://github.com/vortexgpgpu/vortex
-	branch = volt
+	branch = master
 [submodule "pocl"]
 	path = pocl
 	url = https://github.com/vortexgpgpu/pocl
-	branch = volt
+	branch = vortex_3.x
 [submodule "cupbop"]
 	path = cupbop
 	url = https://github.com/cupbop/CuPBoP_Vortex
-	branch = master
+	branch = vortex3.0
 [submodule "llvm"]
 	path = llvm
 	url = https://github.com/vortexgpgpu/llvm

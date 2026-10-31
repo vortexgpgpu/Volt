@@ -7,8 +7,10 @@ We tested this artifact on two x86_64 hosts running Ubuntu 20.04 LTS: (i) AMD EP
 > Note: This artifact pins all dependencies via Git submodules. Please clone with `--recurse-submodules` (or run `git submodule update --init --recursive`) to check out the exact submodule commits used in our evaluation.
 
 ```bash
-git clone --recurse-submodules https://github.com/vortexgpgpu/Volt.git
+git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git
 ```
+
+> The `master` branch now tracks Vortex 3.0 (see [tests/vortex26_tutorial](../vortex26_tutorial/README.md)). The `v1.0` tag pins the submodule commits used for this artifact.
 
 ## 2. Setup Environment
 ```bash
