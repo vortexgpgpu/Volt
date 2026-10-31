@@ -1,0 +1,56 @@
+diff --git a/include/_clang_opencl.h b/include/_clang_opencl.h
+index 8d11da70f..26f8f435f 100644
+--- a/include/_clang_opencl.h
++++ b/include/_clang_opencl.h
+@@ -748,4 +748,10 @@ void _CL_OVERLOADABLE intel_work_group_barrier_wait (cl_mem_fence_flags flags,
+ #endif
+ #endif // cl_intel_split_work_group_barrier
+ 
++/**************************************************************************/
++
++/* Tutorial 7.1 (Volt): user-level access to the Vortex shuffle-up instruction.
++   Implemented in lib/kernel/vortex/vortex_extension.c (Vortex devices only). */
++int pocl_vx_shfl_up (int value, int bval, int cval, int mask);
++
+ #endif
+diff --git a/lib/kernel/vortex/CMakeLists.txt b/lib/kernel/vortex/CMakeLists.txt
+index 1ca60cf9f..3cfc7f9a9 100644
+--- a/lib/kernel/vortex/CMakeLists.txt
++++ b/lib/kernel/vortex/CMakeLists.txt
+@@ -51,6 +51,9 @@ endforeach()
+ # so they must resolve inside the kernel bitcode library.
+ list(APPEND KERNEL_SOURCES "vortex/vxlibm.c")
+ 
++# Tutorial 7.1: built-ins that expose Vortex ISA extensions (pocl_vx_shfl_up)
++list(APPEND KERNEL_SOURCES "vortex/vortex_extension.c")
++
+ # Single-precision exp in float arithmetic instead of libm's double-based expf.
+ list(REMOVE_ITEM KERNEL_SOURCES "exp.cl")
+ list(APPEND KERNEL_SOURCES "vortex/exp.cl")
+diff --git a/lib/kernel/vortex/vortex_extension.c b/lib/kernel/vortex/vortex_extension.c
+new file mode 100644
+index 000000000..3cb0501ce
+--- /dev/null
++++ b/lib/kernel/vortex/vortex_extension.c
+@@ -0,0 +1,21 @@
++/* Tutorial 7.1 (Volt): OpenCL built-ins that expose Vortex ISA extensions.
++ *
++ * The PoCL kernel library is compiled at -O0 (cmake/bitcode_rules.cmake), so the
++ * `inline` helpers of vx_intrinsics.h would stay unresolved calls in kernel-riscv*.bc.
++ * Emit the instruction directly (same encoding as vx_shfl_up in vx_intrinsics.h):
++ *   custom-0, funct3 = 4, funct7 = 1, rs1 = value, rs2 = (mask << 12) | (cval << 6) | bval
++ * Lane i reads lane i - bval if that lane is >= (i & mask), else keeps its own value;
++ * cval/mask select the segment, e.g. cval = warp_size - 1, mask = 0 for the whole warp.
++ */
++#define RISCV_CUSTOM0 0x0B
++
++__attribute__((convergent)) int
++pocl_vx_shfl_up (int value, int bval, int cval, int mask)
++{
++  long ret;
++  int bc = (mask << 12) | (cval << 6) | bval;
++  __asm__ volatile (".insn r %1, 4, 1, %0, %2, %3"
++                    : "=r"(ret)
++                    : "i"(RISCV_CUSTOM0), "r"((long)value), "r"(bc));
++  return (int)ret;
++}

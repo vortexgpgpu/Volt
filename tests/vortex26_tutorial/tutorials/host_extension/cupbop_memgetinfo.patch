@@ -1,0 +1,44 @@
+diff --git a/runtime/include/cudaRuntimeImpl.h b/runtime/include/cudaRuntimeImpl.h
+index 0324720..699feca 100644
+--- a/runtime/include/cudaRuntimeImpl.h
++++ b/runtime/include/cudaRuntimeImpl.h
+@@ -30,6 +30,7 @@
+   #define cudaStreamDestroy          cudaStreamDestroy_vortex
+   #define cudaStreamSynchronize      cudaStreamSynchronize_vortex
+   #define cudaGetDeviceCount         cudaGetDeviceCount_vortex
++  #define cudaMemGetInfo             cudaMemGetInfo_vortex
+   #define cudaGetDeviceProperties    cudaGetDeviceProperties_vortex
+   #define cudaGetDeviceProperties_v2 cudaGetDeviceProperties_v2_vortex
+   #define cudaGetErrorString         cudaGetErrorString_vortex
+@@ -62,6 +63,8 @@ cudaError_t cudaStreamCreate(cudaStream_t *pStream);
+ cudaError_t cudaStreamDestroy(cudaStream_t stream);
+ cudaError_t cudaStreamSynchronize(cudaStream_t stream);
+ cudaError_t cudaGetDeviceCount(int *count);
++// Tutorial 7.2: new host API on top of the Vortex runtime (vx_mem_info)
++cudaError_t cudaMemGetInfo(size_t *free, size_t *total);
+ cudaError_t cudaGetDeviceProperties(cudaDeviceProp *deviceProp, int device);
+ cudaError_t cudaGetDeviceProperties_v2(cudaDeviceProp *deviceProp, int device);
+ const char *cudaGetErrorString(cudaError_t error);
+diff --git a/runtime/src/vortex/host/cudaRuntimeImpl.cpp b/runtime/src/vortex/host/cudaRuntimeImpl.cpp
+index 4f45fde..0e72ba6 100644
+--- a/runtime/src/vortex/host/cudaRuntimeImpl.cpp
++++ b/runtime/src/vortex/host/cudaRuntimeImpl.cpp
+@@ -704,6 +704,18 @@ cudaError_t cudaGetDeviceCount(int *count) {
+   return cudaSuccess;
+ }
+ 
++// Tutorial 7.2: cudaMemGetInfo on the Vortex runtime. vx_mem_info reports the free and
++// used bytes of the device global-memory allocator; CUDA's total = free + used.
++cudaError_t cudaMemGetInfo(size_t *free, size_t *total) {
++  auto DC = DeviceContext::instance();
++  uint64_t mem_free = 0, mem_used = 0;
++  if (vx_mem_info(DC->device(), &mem_free, &mem_used) != 0)
++    return cudaErrorUnknown;
++  if (free)  *free  = (size_t)mem_free;
++  if (total) *total = (size_t)(mem_free + mem_used);
++  return cudaSuccess;
++}
++
+ cudaError_t cudaGetDeviceProperties(cudaDeviceProp *deviceProp, int device) {
+ 
+   // dummy values

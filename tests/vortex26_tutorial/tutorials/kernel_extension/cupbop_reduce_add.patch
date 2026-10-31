@@ -1,0 +1,50 @@
+diff --git a/compilation/KernelTranslation/src/tool.cpp b/compilation/KernelTranslation/src/tool.cpp
+index 3b40264..22a4363 100644
+--- a/compilation/KernelTranslation/src/tool.cpp
++++ b/compilation/KernelTranslation/src/tool.cpp
+@@ -1167,6 +1167,9 @@ void replace_built_in_function(llvm::Module *M) {
+               // Handled in NVVM intrinsic replacement pass below
+             } else if (func_name == "llvm.nvvm.mul24.i") {
+               Call->getCalledFunction()->setName("__nvvm_mul24_i");
++            } else if (func_name == "llvm.nvvm.redux.sync.add") {
++              // Tutorial 7.1: __reduce_add_sync -> CuPBoP runtime helper
++              Call->getCalledFunction()->setName("__my_reduce_add_sync");
+             } else if (func_name == "llvm.nvvm.membar.gl" ||
+                        func_name == "llvm.nvvm.membar.cta" ||
+                        func_name == "llvm.nvvm.membar.sys") {
+diff --git a/runtime/include/cudaKernelImpl.h b/runtime/include/cudaKernelImpl.h
+index 5ce1ecc..f1f8860 100644
+--- a/runtime/include/cudaKernelImpl.h
++++ b/runtime/include/cudaKernelImpl.h
+@@ -35,6 +35,8 @@ float __nvvm_fmax_ftz_f(float, float);
+ float __nvvm_fmax_f(float, float);
+ void __nvvm_membar_gl();
+ int __nvvm_atomic_load_inc_32(int *, int);
++// Tutorial 7.1: lowering target of llvm.nvvm.redux.sync.add (__reduce_add_sync)
++int __my_reduce_add_sync(int val, unsigned mask);
+ float __nv_rsqrtf(float);
+ int __nvvm_reflect(int *);
+ float __nvvm_div_approx_ftz_f(float, float);
+diff --git a/runtime/src/vortex/kernel/cudaKernelImpl.cpp b/runtime/src/vortex/kernel/cudaKernelImpl.cpp
+index 190abdc..f6eb113 100644
+--- a/runtime/src/vortex/kernel/cudaKernelImpl.cpp
++++ b/runtime/src/vortex/kernel/cudaKernelImpl.cpp
+@@ -61,6 +61,18 @@ __attribute__((always_inline)) float __nvvm_fmax_f(float a, float b) {
+   return __builtin_fmax(a, b);
+ }
+ __attribute__((always_inline)) void __nvvm_membar_gl() { vx_fence(); }
++// Tutorial 7.1: __reduce_add_sync(mask, val) == llvm.nvvm.redux.sync.add(val, mask).
++// Butterfly (xor) reduction over the 32 lanes of the warp with Vortex shuffles:
++// vx_shfl_bfly(value, lane_xor, clamp = 31, segment mask = 0) reads lane (i ^ lane_xor).
++// Assumes the 1:1 schedule (SCHEDULE=2) with 32 hardware threads per warp, i.e. a CUDA
++// warp is a Vortex warp, and a full mask (all lanes active).
++__attribute__((always_inline, convergent)) int __my_reduce_add_sync(int val, unsigned mask) {
++  (void)mask;
++  for (int offset = 16; offset > 0; offset >>= 1)
++    val += (int)vx_shfl_bfly((size_t)val, offset, 31, 0);
++  return val;
++}
++
+ __attribute__((always_inline)) int __nvvm_atomic_load_inc_32(int *addr,
+                                                              int val) {
+   return __atomic_fetch_add(addr, val, __ATOMIC_SEQ_CST);

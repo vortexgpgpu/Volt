@@ -5,28 +5,29 @@ VOLT is an end-to-end, open-source compiler framework for the Vortex open-source
 
 The figure shows an overview of VOLT, with the modules extended or introduced by VOLT highlighted in blue.
 
-## Vortex 3.0 Support (Vortex Tutorial 2026)
+## Vortex 3.0 Support (Volt v1.1, Vortex Tutorial 2026)
 
-The submodules now track Vortex 3.0:
+Volt v1.1 targets **Vortex 3.0** ([release notes](RELEASE_NOTES.md)):
 
 | Submodule | Branch | Commit |
 |---|---|---|
 | `vortex` | `master` (Vortex 3.0) | `50cb17454` |
-| `pocl` | `vortex_3.x` | `5e06f2f44` |
+| `pocl` | `vortex_3.x` (PoCL 7.0) | `5e06f2f44` |
 | `cupbop` | `vortex3.0` | `d289d365f` |
-| LLVM | `vortexgpgpu/llvm` `vortex_3.x` | prebuilt LLVM 20 from the Vortex toolchain (`ci/toolchain_install.sh --llvm`) |
+| `llvm` | `vortex_3.x` (LLVM 20.1.8 + Volt divergence levels `-vortex-branch-opt`) | `ca6791f23` |
 
 Build and test everything (OpenCL through PoCL, CUDA through CuPBoP, both on SimX):
 
 ```bash
 git clone --recurse-submodules https://github.com/vortexgpgpu/Volt.git
 cd Volt/tests/vortex26_tutorial
-./build.sh          # Vortex 3.0 + toolchain, PoCL, CuPBoP
+./build.sh          # LLVM, Vortex 3.0 + toolchain, PoCL, CuPBoP
 ./run_opencl.sh     # 33 OpenCL benchmarks  -> total=33 pass=33 fail=0
 ./run_cuda.sh       # 24 CUDA examples      -> total=24 pass=24 fail=0
 ```
 
-See [tests/vortex26_tutorial/README.md](tests/vortex26_tutorial/README.md) for dependencies, options, and the mapping of Volt's divergence options to LLVM `vortex_3.x`.
+- [tests/vortex26_tutorial/README.md](tests/vortex26_tutorial/README.md): dependencies, options, and the divergence levels (`VX_BRANCH_OPT` / `VORTEX_DIVERGENCE_OPT_LEVEL`).
+- [Documentation](docs/0.index.md): updated for Vortex 3.0. The tutorials (section 7: kernel/host function extension, shared-memory lowering, and the new tensor-core / wgmma / DXA tutorial) come with runnable scripts in `tests/vortex26_tutorial/tutorials`.
 
 > **CC'26 artifact (Vortex 2.x, Volt LLVM 18):** use the `v1.0` tag (`git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git`) and follow [tests/cc26_ae/README.md](tests/cc26_ae/README.md). The "Build Toolchain (Vortex v2)" section below describes that version.
 

@@ -4,6 +4,8 @@
 #   ./run_opencl.sh                         # default benchmark set
 #   ./run_opencl.sh vecadd sgemm bfs        # selected benchmarks
 #   CORES=4 WARPS=16 THREADS=32 L2=1 ./run_opencl.sh
+#   VX_BRANCH_OPT=9 ./run_opencl.sh         # Volt -vortex-branch-opt level (1-9, default 8; needs the LLVM
+#                                           # built by ./build.sh llvm). VORTEX_DIVERGENCE_OPT_LEVEL=9 also works.
 #   VX_BRANCH_DIVERGENCE=2 ./run_opencl.sh  # LLVM -vortex-branch-divergence mode (0 off, 1 default, 2)
 #
 # Benchmarks run one after another through ci/blackbox.sh (they share the SimX runtime build).
@@ -30,7 +32,7 @@ TESTS=${*:-$DEFAULT_TESTS}
 LOGS=$SCRIPT_DIR/logs/opencl_$(date +%Y%m%d_%H%M%S)
 mkdir -p "$LOGS"
 RES=$LOGS/results.csv
-echo "test,result,seconds" > "$RES"
+echo "test,result,seconds,instrs,cycles" > "$RES"
 
 # The OpenCL test host code is built with -Wall -Werror; GCC >= 12 (e.g. Ubuntu 24.04) adds warnings
 # that Vortex 3.0's reference compiler (GCC 11, Ubuntu 22.04) does not emit. The host program of each
@@ -46,11 +48,16 @@ fi
 if [ -n "$VX_BRANCH_DIVERGENCE" ]; then
   export VX_CFLAGS="${VX_CFLAGS:+$VX_CFLAGS }-mllvm -vortex-branch-divergence=$VX_BRANCH_DIVERGENCE"
 fi
+if [ -n "$VX_BRANCH_OPT" ]; then
+  "$LLVM_PREFIX/bin/llc" --help-hidden 2>/dev/null | grep -q -- "-vortex-branch-opt=" \
+    || { echo "ERROR: $LLVM_PREFIX has no -vortex-branch-opt (prebuilt LLVM?), run ./build.sh llvm"; exit 1; }
+  export VX_CFLAGS="${VX_CFLAGS:+$VX_CFLAGS }-mllvm -vortex-branch-opt=$VX_BRANCH_OPT"
+fi
 
 BB_ARGS="--driver=simx --cores=$CORES --warps=$WARPS --threads=$THREADS"
 [ "$L2" = "1" ] && BB_ARGS="$BB_ARGS --l2cache"
 
-echo "=== OpenCL on Vortex 3.0: $BB_ARGS${VX_BRANCH_DIVERGENCE:+ (vortex-branch-divergence=$VX_BRANCH_DIVERGENCE)}"
+echo "=== OpenCL on Vortex 3.0: $BB_ARGS${VX_BRANCH_DIVERGENCE:+ vortex-branch-divergence=$VX_BRANCH_DIVERGENCE}${VX_BRANCH_OPT:+ vortex-branch-opt=$VX_BRANCH_OPT}${VORTEX_DIVERGENCE_OPT_LEVEL:+ VORTEX_DIVERGENCE_OPT_LEVEL=$VORTEX_DIVERGENCE_OPT_LEVEL}"
 cd "$VORTEX_BUILD"
 for t in $TESTS; do
   t0=$SECONDS
@@ -63,8 +70,12 @@ for t in $TESTS; do
   if [ $rc -eq 0 ] && ! grep -qi "FAILED" "$log"; then r=PASS
   elif [ $rc -eq 124 ]; then r=TIMEOUT
   else r=FAIL; fi
-  echo "$t,$r,$((SECONDS - t0))" >> "$RES"
-  printf "%-16s %-7s %5ss   (%s)\n" "$t" "$r" "$((SECONDS - t0))" "$log"
+  # last "PERF: instrs=..., cycles=..." line printed by the run
+  perf=$(grep 'PERF: instrs=' "$log" | tail -1)
+  instrs=$(sed -n 's/.*instrs=\([0-9]*\).*/\1/p' <<< "$perf")
+  cycles=$(sed -n 's/.*cycles=\([0-9]*\).*/\1/p' <<< "$perf")
+  echo "$t,$r,$((SECONDS - t0)),$instrs,$cycles" >> "$RES"
+  printf "%-16s %-7s %5ss  instrs=%-10s cycles=%-10s (%s)\n" "$t" "$r" "$((SECONDS - t0))" "${instrs:--}" "${cycles:--}" "$log"
 done
 
 echo

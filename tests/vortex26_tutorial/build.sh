@@ -1,9 +1,11 @@
 #!/bin/bash
-# Build the Vortex 3.0 tutorial toolchain: Vortex 3.0 (+ prebuilt toolchain v3.0.x), PoCL (vortex_3.x)
-# and CuPBoP (vortex3.0).
+# Build the Vortex 3.0 tutorial toolchain: LLVM (vortex_3.x + Volt divergence optimizations),
+# Vortex 3.0 (+ prebuilt toolchain v3.0.x), PoCL (vortex_3.x) and CuPBoP (vortex3.0).
 #
-#   ./build.sh                 # all steps: vortex pocl cupbop
+#   ./build.sh                 # all steps: llvm vortex pocl cupbop
 #   ./build.sh pocl cupbop     # only the given steps (in the given order)
+#   ./build.sh vortex pocl cupbop   # skip the LLVM build: use the prebuilt LLVM of the Vortex toolchain
+#                                   # (no -vortex-branch-opt; see README.md)
 #
 # Every step ends with a smoke test on SimX. Logs: $PRJ/tests/vortex26_tutorial/logs/build_<step>.log
 set -eo pipefail
@@ -17,9 +19,59 @@ mkdir -p "$LOG_DIR" "$TOOL_DIR"
 
 echo "Volt: $PRJ   tools: $TOOL_DIR"
 STEPS=("$@")
-[ ${#STEPS[@]} -eq 0 ] && STEPS=(vortex pocl cupbop)
+[ ${#STEPS[@]} -eq 0 ] && STEPS=(llvm vortex pocl cupbop)
 
 banner() { printf '\n==================== %s ====================\n' "$*"; }
+
+#-----------------------------------------------------------------------------#
+# 0. LLVM from $PRJ/llvm (vortexgpgpu/llvm vortex_3.x + Volt's -vortex-branch-opt / reconstruction pass)
+#    Configuration of vortex/docs/building_toolchain.md ("LLVM for Vortex"), plus SPIRV-LLVM-Translator
+#    (llvm_release_200), which PoCL's SPIR-V path links. Installed to $LLVM_PREFIX ($TOOL_DIR/llvm-vortex);
+#    a prebuilt LLVM already there is moved to $TOOL_DIR/llvm-vortex-prebuilt.
+#-----------------------------------------------------------------------------#
+build_llvm() {
+  local src=$PRJ/llvm
+  [ -f "$src/llvm/CMakeLists.txt" ] \
+    || { echo "ERROR: $src is not checked out: git submodule update --init llvm"; exit 1; }
+  banner "LLVM ($(git -C "$src" log -1 --format=%h))"
+
+  if [ -d "$LLVM_PREFIX" ] && [ ! -f "$LLVM_PREFIX/.volt_source_build" ]; then
+    rm -rf "$TOOL_DIR/llvm-vortex-prebuilt"
+    mv "$LLVM_PREFIX" "$TOOL_DIR/llvm-vortex-prebuilt"
+  fi
+
+  mkdir -p "$src/build"
+  cd "$src/build"
+  cmake -G "Unix Makefiles" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$LLVM_PREFIX" \
+    -DLLVM_ENABLE_PROJECTS="clang;lld" \
+    -DLLVM_TARGETS_TO_BUILD="RISCV;X86" \
+    -DBUILD_SHARED_LIBS=ON \
+    -DLLVM_ABI_BREAKING_CHECKS=FORCE_OFF \
+    -DLLVM_INCLUDE_BENCHMARKS=OFF \
+    -DLLVM_INCLUDE_EXAMPLES=OFF \
+    -DLLVM_INCLUDE_TESTS=OFF \
+    ../llvm
+  make -j"$JOBS"
+  make install
+
+  # SPIRV-LLVM-Translator (libLLVMSPIRVLib + llvm-spirv) into the same prefix
+  local spv=$TOOL_DIR/src/SPIRV-LLVM-Translator
+  if [ ! -d "$spv" ]; then
+    mkdir -p "$TOOL_DIR/src"
+    git clone --branch llvm_release_200 --depth 1 https://github.com/KhronosGroup/SPIRV-LLVM-Translator.git "$spv"
+  fi
+  mkdir -p "$spv/build"
+  cd "$spv/build"
+  cmake -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$LLVM_PREFIX/lib/cmake/llvm" -DCMAKE_INSTALL_PREFIX="$LLVM_PREFIX" ..
+  cmake --build . --target llvm-spirv -j"$JOBS"
+  cmake --install .
+
+  touch "$LLVM_PREFIX/.volt_source_build"
+  "$LLVM_PREFIX/bin/llc" --help-hidden | grep -E -- "-vortex-branch-(opt|divergence)="
+  echo "LLVM build + install done: $LLVM_PREFIX"
+}
 
 #-----------------------------------------------------------------------------#
 # 1. Vortex 3.0
@@ -30,8 +82,9 @@ build_vortex() {
   cd "$VORTEX_BUILD"
   ../configure --xlen=64 --tooldir="$TOOL_DIR" --prefix="$VORTEX_INSTALL"
 
-  # Prebuilt toolchain (TOOLCHAIN_REV in vortex/VERSION): RISC-V GCC sysroot, LLVM 20, libc/libcrt,
-  # Verilator and a prebuilt PoCL (replaced by the PoCL built from $PRJ/pocl in step 2).
+  # Prebuilt toolchain (TOOLCHAIN_REV in vortex/VERSION): RISC-V GCC sysroot, libc/libcrt, Verilator,
+  # a prebuilt PoCL (replaced by the PoCL built from $PRJ/pocl in step 2) and, only when the llvm step
+  # was skipped, the prebuilt LLVM 20.
   # Already-installed components are skipped; delete $TOOL_DIR/<name> to force a re-download.
   local comps=()
   [ -x "$TOOL_DIR/riscv64-gnu-toolchain/bin/riscv64-unknown-elf-gcc" ] || comps+=(--riscv64)
@@ -149,9 +202,9 @@ build_cupbop() {
 
 for step in "${STEPS[@]}"; do
   case $step in
-    vortex|pocl|cupbop)
+    llvm|vortex|pocl|cupbop)
       "build_$step" 2>&1 | tee "$LOG_DIR/build_$step.log" ;;
-    *) echo "unknown step: $step (expected: vortex pocl cupbop)"; exit 1 ;;
+    *) echo "unknown step: $step (expected: llvm vortex pocl cupbop)"; exit 1 ;;
   esac
 done
 

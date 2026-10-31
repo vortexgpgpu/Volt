@@ -1,0 +1,71 @@
+diff --git a/compilation/KernelTranslation/include/memory_hierarchy.h b/compilation/KernelTranslation/include/memory_hierarchy.h
+index 0a7a913..2d56c6e 100644
+--- a/compilation/KernelTranslation/include/memory_hierarchy.h
++++ b/compilation/KernelTranslation/include/memory_hierarchy.h
+@@ -7,6 +7,8 @@ using namespace llvm;
+ void mem_share2global(llvm::Module *M);
+ void mem_share2global_sche_2(llvm::Module *M);
+ void mem_share2local(llvm::Module *M);
++// Tutorial 7.3: size-aware shared-memory policy (VORTEX_LOCALMEM_FLAG=2)
++void mem_share2auto_sche_2(llvm::Module *M);
+ void mem_constant2global(llvm::Module *M, std::ofstream &fout);
+ void mem_device2global(llvm::Module *M, std::ofstream &fout);
+ 
+diff --git a/compilation/KernelTranslation/src/init.cpp b/compilation/KernelTranslation/src/init.cpp
+index a996574..ad65e8b 100644
+--- a/compilation/KernelTranslation/src/init.cpp
++++ b/compilation/KernelTranslation/src/init.cpp
+@@ -997,6 +997,10 @@ void init_block(llvm::Module *M, std::ofstream &fout) {
+     {
+       mem_share2local(M);
+     }
++    else if (local_mem_use == 2)   // Tutorial 7.3: size-aware policy
++    {
++      mem_share2auto_sche_2(M);
++    }
+     else
+     {
+       mem_share2global_sche_2(M);
+diff --git a/compilation/KernelTranslation/src/memory_hierarchy.cpp b/compilation/KernelTranslation/src/memory_hierarchy.cpp
+index 31b6722..8ad2c73 100644
+--- a/compilation/KernelTranslation/src/memory_hierarchy.cpp
++++ b/compilation/KernelTranslation/src/memory_hierarchy.cpp
+@@ -515,6 +515,38 @@ static void breakConstantExprUses(llvm::Value *V, llvm::Function *F) {
+   }
+ }
+ 
++// Tutorial 7.3: size-aware shared-memory policy (VORTEX_LOCALMEM_FLAG=2).
++// Static __shared__ data (address space 3 globals with a definition) that fits the per-CTA
++// budget VORTEX_LOCALMEM_BUDGET (bytes, default 16 KB) is mapped to the Vortex local memory
++// (mem_share2local); larger footprints go to global memory (mem_share2global_sche_2), where
++// they are cached by L1/L2 instead of limiting how many CTAs fit in the local memory.
++void mem_share2local(llvm::Module *M);
++void mem_share2auto_sche_2(llvm::Module *M) {
++  uint64_t budget = 16 * 1024;
++  if (const char *env = std::getenv("VORTEX_LOCALMEM_BUDGET"))
++    budget = std::stoull(std::string(env));
++
++  const llvm::DataLayout &DL = M->getDataLayout();
++  uint64_t static_bytes = 0;
++  bool has_shared = false;
++  for (auto &GV : M->globals()) {
++    if (GV.getType()->getAddressSpace() != 3)
++      continue;
++    has_shared = true;
++    if (GV.hasInitializer())            // extern [0 x T] markers are dynamic shared memory
++      static_bytes += DL.getTypeAllocSize(GV.getValueType());
++  }
++
++  bool use_local = has_shared && static_bytes <= budget;
++  std::cerr << "[CuPBoP] shared-memory policy auto: static __shared__ = " << static_bytes
++            << " B, budget = " << budget << " B -> "
++            << (use_local ? "local memory" : "global memory") << "\n";
++  if (use_local)
++    mem_share2local(M);
++  else
++    mem_share2global_sche_2(M);
++}
++
+ void mem_share2local(llvm::Module *M) {
+   using namespace llvm;
+ 

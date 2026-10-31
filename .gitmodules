@@ -13,4 +13,4 @@
 [submodule "llvm"]
 	path = llvm
 	url = https://github.com/vortexgpgpu/llvm
-	branch = volt
+	branch = vortex_3.x
