@@ -2,7 +2,7 @@
 
 This directory builds and tests the Volt front ends on **Vortex 3.0**: PoCL for OpenCL, CuPBoP for CUDA and, since Volt v1.2, Triton and PyTorch through CuPBoP, all with the Volt LLVM.
 Release notes: [`RELEASE_NOTES.md`](../../RELEASE_NOTES.md) (Volt v1.2).
-For the original CC'26 artifact (Vortex 2.x, Volt LLVM 18), see the `v1.0` tag and [`tests/cc26_ae`](../cc26_ae/README.md).
+For the original CC'26 artifact (Vortex 2.x, Volt LLVM 18), see the `v1.0` tag and its [`tests/cc26_ae`](https://github.com/vortexgpgpu/Volt/tree/v1.0/tests/cc26_ae).
 
 ## 0. Versions
 
@@ -30,7 +30,7 @@ Changes from the CC'26 flow:
 Changes in v1.2:
 - **Triton and PyTorch**: the new `triton` build step and `run_triton.sh` ([§6](#6-test-triton-and-pytorch-cupbop--vortex-30)). The code is in the new `triton` submodule (`cupbop/Triton_Vortex`):
   - `triton/triton-vortex`, `triton/torch-vortex`, `triton/tests`: the Triton backend, the PyTorch device and their tests;
-  - `triton/vxblas`: libvxblas, the cuBLAS v2 subset that PyTorch's matrix products use.
+  - `triton/vxblas`: libvxblas, the subset of the cuBLAS API that PyTorch's matrix products use.
   - The Triton input of the translator is in the `cupbop` submodule, branch `volt-v1.2`.
 - **Vortex**: `01d0ac750`, the commit the Triton/PyTorch flow is tested on, with two patches (`patches/vortex`, applied by `build.sh vortex`):
   - a replay in the SimX L1 cache waits behind an in-flight request to the same word, as in the RTL (without it, a load can read a stale value);

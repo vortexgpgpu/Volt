@@ -4,18 +4,15 @@ VOLT is an end-to-end, open-source compiler framework for the Vortex open-source
 - **Middle end:** VOLT extends LLVM to enable SIMT-aware IR-level optimizations for portability across GPU variants.
 - **Back end:** it augments LLVM-RISC-V to provide full support for the Vortex ISA.
 
-<img src="docs/framework.png" alt="Volt Overview" width="400"/>
+<img src="docs/framework.png" alt="Volt Overview" width="560"/>
 
 The figure shows an overview of VOLT, with the modules extended or introduced by VOLT highlighted in blue. CUDA and OpenCL programs enter at the top as kernel and host code. The front-end compiler (PoCL-Vortex for OpenCL, CuPBoP-Vortex for CUDA) turns them into LLVM IR with thread-scheduling code and links the host side to the Vortex runtime. LLVM-Vortex then manages divergence and generates Vortex code.
 
 ## Triton and PyTorch (new in v1.2)
 
-<img src="docs/triton_pytorch.png" alt="Triton and PyTorch in Volt" width="400"/>
+<img src="docs/triton_pytorch.png" alt="Triton and PyTorch in Volt" width="720"/>
 
-Triton kernels and PyTorch programs reach Vortex through the same CuPBoP-Vortex front end as CUDA. Triton and PyTorch are not forked: both are the releases on PyPI. In the figure:
-- white: Triton and PyTorch as released;
-- orange: the parts v1.2 adds;
-- blue and green: the CuPBoP-Vortex and LLVM-Vortex parts of the overview above.
+Triton kernels and PyTorch programs reach Vortex through the same CuPBoP-Vortex front end as CUDA. Triton and PyTorch are not forked: both are the releases on PyPI.
 
 - **Triton kernels:**
   1. Triton's own compiler emits LLVM IR, as it would for an NVIDIA GPU.
@@ -23,7 +20,7 @@ Triton kernels and PyTorch programs reach Vortex through the same CuPBoP-Vortex 
   3. CuPBoP-Vortex translates the IR, as it translates CUDA. It lowers NVIDIA's inline PTX and intrinsics, puts `tl.dot` on the tensor core unit and generates the thread scheduling.
   4. LLVM-Vortex generates the kernel.
 - **PyTorch programs:** the device `torch-vortex` keeps tensors in Vortex memory and runs `torch.compile` through stock Inductor. Inductor writes Triton kernels, which take the path above. Eager operators are compiled the same way on their first call.
-- **Matrix products:** they go to libvxblas, a cuBLAS v2 subset with SIMT and tensor-core kernels. CUDA programs that call cuBLAS can link it too.
+- **Matrix products:** they go to libvxblas, a subset of the cuBLAS API with SIMT and tensor-core kernels. CUDA programs that call cuBLAS can link it too.
 - **The Vortex build:** the backend reads the build it runs on (lanes, warps, cores, local memory, units) and decides the settings that depend on it. One compiler therefore serves differently configured Vortex builds.
 
 The Triton backend, the PyTorch device, libvxblas and their tests are in the `triton` submodule ([Triton_Vortex](https://github.com/cupbop/Triton_Vortex)); the Triton input of the translator is in the `cupbop` submodule. Docs [section 8](docs/8.Triton_PyTorch_vortex.md) has the components, examples, the test set and the limits.
@@ -89,7 +86,7 @@ triton  triton_<time>: results as in the reference 37/37; cycles same 21/22, wit
 
 > **Volt v1.1 (Vortex 3.0 tutorial 2026, without Triton/PyTorch):** use the `v1.1` tag.
 
-> **CC'26 artifact (Vortex 2.x, Volt LLVM 18):** use the `v1.0` tag (`git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git`) and follow [tests/cc26_ae/README.md](tests/cc26_ae/README.md). The "Build Toolchain (Vortex v2)" section below describes that version.
+> **CC'26 artifact (Vortex 2.x, Volt LLVM 18):** use the `v1.0` tag (`git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git`). Its [README](https://github.com/vortexgpgpu/Volt/tree/v1.0#build-toolchain-vortex-v2-64-bit) has the Vortex 2 build and [tests/cc26_ae](https://github.com/vortexgpgpu/Volt/tree/v1.0/tests/cc26_ae) the artifact scripts.
 
 ## Citation and Presentation Materials
 ### Vortex Tutorials
@@ -113,173 +110,4 @@ keywords = {Compiler, Divergence Management, Open GPU},
 location = {Sydney, NSW, Australia},
 series = {CC '26}
 }
-```
-
-## Build Toolchain (Vortex v2, 64-bit)
-
-> This section and "Test Toolchain" below apply to the CC'26 version (`v1.0` tag: Vortex 2.x, PoCL `volt`, Volt LLVM 18). For Vortex 3.0, see [Build and Test (Volt v1.2, Vortex 3.0)](#build-and-test-volt-v12-vortex-30).
-
-### 1. Folder structure
-
-```bash
-<VOLT>
-├── tools # location of libraries and bin files
-│   ├── libc32
-│   ├── libc64
-│   ├── libcrt32
-│   ├── libcrt64
-│   ├── llvm-vortex
-│   ├── pocl
-│   ├── riscv32-gnu-toolchain
-│   ├── riscv64-gnu-toolchain
-│   ├── sv2v
-│   ├── verilator
-│   ├── vortex
-│   └── yosys
-├── pocl 
-├── llvm-vortex
-└── vortex
-```
-
-### 2. Set up folders
-
-```bash
-cd Volt
-mkdir tools 
-```
-
-### 3. Make a config file (add to the bash file)
-
-```bash
-  export PRJ=<path-to-volt-folder>
-  export TOOL_DIR=$PRJ/tools
-  export VORTEX_PREFIX=$TOOL_DIR/vortex
-  export LLVM_PREFIX=$TOOL_DIR/llvm-vortex
-  export POCL_PREFIX=$TOOL_DIR/pocl
-  source $PRJ/vortex/build/ci/toolchain_env.sh
-```
-
-### 4. Install vortex 
-
-```bash
-cd $PRJ/vortex
-sudo ./ci/install_dependencies.sh
-mkdir build && cd build
-
-../configure --xlen=64 --tooldir=$TOOL_DIR --prefix=$VORTEX_PREFIX #setup 32bit
-./ci/toolchain_install.sh --all # install prebuilt toolchain
-source ./ci/toolchain_env.sh
-make -s
-make install
-./ci/blackbox.sh --cores=2 --app=opencl/vecadd # test
-```
-
-### 5. Install llvm-vortex 
-
-```bash
-cd $PRJ
-mv $LLVM_PREFIX $TOOL_DIR/llvm-vortex-prebuilt 
-mkdir $TOOL_DIR/llvm-vortex
-
-cd llvm
-mkdir build && cd build
-
-export RISCV_TOOLCHAIN_ELF_PATH=$PRJ/tools/riscv64-gnu-toolchain/riscv64-unknown-elf
-
-cmake -G "Unix Makefiles" -DLLVM_ABI_BREAKING_CHECKS=FORCE_OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_TESTS=OFF -DBUILD_SHARED_LIBS=True -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLLVM_ENABLE_ASSERTIONS=ON -DLLVM_ENABLE_PROJECTS="clang" -DCMAKE_INSTALL_PREFIX=$LLVM_PREFIX -DDEFAULT_SYSROOT=$RISCV_TOOLCHAIN_ELF_PATH -DLLVM_DEFAULT_TARGET_TRIPLE="riscv64-unknown-elf" -DLLVM_TARGETS_TO_BUILD="X86;RISCV;NVPTX" ../llvm
-make -j`nproc`
-make install
-```
-
-### 6. Install POCL-Vortex
-
-```bash
-cd $PRJ
-mv $POCL_PREFIX $TOOL_DIR/pocl-vortex-prebuilt 
-mkdir $TOOL_DIR/pocl-vortex
-
-cd $PRJ/pocl
-mkdir build && cd build
-
-cmake -G "Unix Makefiles" \
-  -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_INSTALL_PREFIX=$POCL_PREFIX \
-  -DWITH_LLVM_CONFIG=$LLVM_PREFIX/bin/llvm-config \
-  -DVORTEX_HOME=$VORTEX_HOME \
-  -DVORTEX_BUILD=$VORTEX_PREFIX \
-  -DENABLE_VORTEX=ON \
-  -DKERNEL_CACHE_DEFAULT=OFF \
-  -DENABLE_HOST_CPU_DEVICES=OFF \
-  -DENABLE_TESTS=OFF \
-  -DPOCL_DEBUG_MESSAGES=ON \
-  -DENABLE_ICD=OFF ..
-
-make -j`nproc`
-make install
-```
-
-### 7. Install CuPBoP-Vortex
-```bash
-cd $PRJ/cupbop
-export CuPBoP_PATH=pwd
-export LD_LIBRARY_PATH=$CuPBoP_PATH/build/runtime:$CuPBoP_PATH/build/runtime/threadPool:$LD_LIBRARY_PATH
-
-wget "https://dl.dropboxusercontent.com/scl/fi/m9ap1tiybau4zk720t2z7/cuda-header.tar.gz?rlkey=zmdpst5l66t48ywrbtkj426nu&st=luao6zy7" -O cuda-header.tar.gz
-tar -xzf 'cuda-header.tar.gz'
-cp -r include/* runtime/threadPool/include/
-
-wget https://developer.download.nvidia.com/compute/cuda/12.1.1/local_installers/cuda_12.1.1_530.30.02_linux.run
-mkdir -p cuda-12.1
-sh cuda_12.1.1_530.30.02_linux.run --silent --toolkit --toolkitpath=$CuPBoP_PATH/cuda-12.1
-
-$CuPBoP_PATH/CuPBoP_env_setup.sh
-export VORTEX_ARCHITECTUE = 64                  # 64 if using 64-bit vortex
-mkdir build && cd build
-cmake .. -DLLVM_CONFIG_PATH=`which llvm-config` # need path to llvm-config
-make 
-```
-
-Extend the config file (add to the bash file)
-
-```bash
-export RISCV_TOOLCHAIN=${TOOL_DIR}/riscv64-gnu-toolchain # Assume Vortex is setup with 64-bit RISC-V
-export VORTEX_HOME= # VORTEX repo path
-export CuPBoP_PATH= # CUPBOP repo path
-export VORTEX_PATH=$VORTEX_HOME/build
-export PATH=$LLVM_PREFIX/bin:$PATH
-export LD_LIBRARY_PATH=$CuPBoP_PATH/build/runtime:$CuPBoP_PATH/build/runtime/threadPool:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=$CuPBoP_PATH/cuda-12.1/lib64:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=${LLVM_PREFIX}/lib:${LD_LIBRARY_PATH}
-export LD_LIBRARY_PATH=${VORTEX_PATH}/runtime/:${LD_LIBRARY_PATH}
-```
-CuPBoP Running Test
-
-```bash
-cd ./exampless/cfd
-./kjrun_llvm18.sh
-```
-
-## Test Toolchain
-
-### 0. Test Benchmark Location for Each Pipeline 
-- OpenCL to Vortex pipeline is in vortex/tests/opencl
-- CUDA to Vortex pipeline is in cupbop/examples 
-
-### 1. Test OpenCL Benchmarks with Thread Divergence Optimizations
-
-```bash
-cd $PRJ/tests/test_opencl_w_divergence_opt
-./run_evaluation.sh
-```
-
-### 2. Test CuPBoP with ISA extensions
-```bash
-cd $PRJ/tests/test_cupbop
-./run_isa_extensions.sh
-```
-
-### 3. Test CuPBoP with Memory Hierarchy Support and API Support
-```bash
-cd $PRJ/tests/test_cupbop
-./run_mem_hierarchy.sh
 ```

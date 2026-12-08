@@ -10,7 +10,7 @@ Volt v1.2 adds **Triton** kernels and **PyTorch** programs as front ends. They r
 Triton 3.9 and PyTorch 2.15 are the releases on PyPI, unmodified, and no NVIDIA GPU is needed.
 
 - **Triton:** `@triton.jit` kernels, `triton.autotune`, `tl.dot` on the tensor core unit, and host tensor descriptors as DXA transfers.
-- **PyTorch:** the device `vortex`, in eager mode and with `torch.compile` through stock Inductor. Matrix products run on libvxblas, a cuBLAS v2 subset.
+- **PyTorch:** the device `vortex`, in eager mode and with `torch.compile` through stock Inductor. Matrix products run on libvxblas, a subset of the cuBLAS API.
 - **The backend reads the Vortex build.** It takes the lanes, warps, cores, local memory and units from the build it runs on, and decides the settings that depend on them.
 - **Docs:** [section 8](docs/8.Triton_PyTorch_vortex.md), the build step `triton`, and the test set `run_triton.sh` (37 cases).
 
@@ -75,6 +75,7 @@ Tested on Ubuntu 22.04 (GCC 11.4) with the conda dependencies of `tests/vortex26
   - the overview and index list the Triton and PyTorch front ends;
   - `tests/vortex26_tutorial/README.md` has §6 (Triton and PyTorch), §7 (reference results) and three new troubleshooting items.
   - The README lists the requirements, and the clone commands name the `v1.2` branch.
+- Vortex 3 only: the Vortex 2 build instructions and the CC'26 scripts (`tests/cc26_ae`, `tests/opencl`, `tests/cuda`) are removed from this branch. They stay in the `v1.0` tag.
 
 ---
 
@@ -87,7 +88,7 @@ Volt v1.1 moves the whole toolchain to **release Vortex 3.0**:
 
 It comes with a build-and-test flow ([`tests/vortex26_tutorial`](tests/vortex26_tutorial/README.md)) and updated tutorials (docs section 7), including a new tensor-core / wgmma / DXA tutorial.
 
-The CC'26 artifact (Vortex 2.x, LLVM 18) stays available as **v1.0**: `git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git` and [`tests/cc26_ae`](tests/cc26_ae/README.md).
+The CC'26 artifact (Vortex 2.x, LLVM 18) stays available as **v1.0**: `git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git` and [`tests/cc26_ae`](https://github.com/vortexgpgpu/Volt/tree/v1.0/tests/cc26_ae).
 
 ### Components
 
@@ -285,4 +286,4 @@ docs 1-6 were updated for Vortex 3.0 (PoCL 7.0 driver, CuPBoP 3.0 flow, LLVM lev
 
 ## v1.0: CC'26 artifact
 
-Volt as evaluated in *Inside VOLT: Designing an Open-Source GPU Compiler (Tool)* (CC '26): Vortex 2.x, PoCL `volt`, CuPBoP `master`, LLVM 18 `volt`. See [`tests/cc26_ae`](tests/cc26_ae/README.md).
+Volt as evaluated in *Inside VOLT: Designing an Open-Source GPU Compiler (Tool)* (CC '26): Vortex 2.x, PoCL `volt`, CuPBoP `master`, LLVM 18 `volt`. See [`tests/cc26_ae`](https://github.com/vortexgpgpu/Volt/tree/v1.0/tests/cc26_ae) in the `v1.0` tag.
