@@ -1,33 +1,93 @@
 # Vortex-Optimized Light-weight Toolchain (VOLT)
-VOLT is an end-to-end, open-source compiler framework for the Vortex open-source GPU and its variants. It supports multiple front-end languages, including CUDA and OpenCL, by extending two open-source projects, PoCL and CuPBoP. VOLT also extends LLVM to enable SIMT-aware IR-level optimizations for portability across GPU variants, and augments LLVM-RISC-V to provide full support for the Vortex ISA.
+VOLT is an end-to-end, open-source compiler framework for the Vortex open-source GPU and its variants.
+- **Front ends:** it compiles CUDA, OpenCL and, since v1.2, Triton kernels and PyTorch programs. It does this by extending two open-source projects, PoCL and CuPBoP.
+- **Middle end:** VOLT extends LLVM to enable SIMT-aware IR-level optimizations for portability across GPU variants.
+- **Back end:** it augments LLVM-RISC-V to provide full support for the Vortex ISA.
 
 <img src="docs/framework.png" alt="Volt Overview" width="400"/>
 
-The figure shows an overview of VOLT, with the modules extended or introduced by VOLT highlighted in blue.
+The figure shows an overview of VOLT, with the modules extended or introduced by VOLT highlighted in blue. CUDA and OpenCL programs enter at the top as kernel and host code. The front-end compiler (PoCL-Vortex for OpenCL, CuPBoP-Vortex for CUDA) turns them into LLVM IR with thread-scheduling code and links the host side to the Vortex runtime. LLVM-Vortex then manages divergence and generates Vortex code.
 
-## Vortex 3.0 Support (Volt v1.1, Vortex Tutorial 2026)
+## Triton and PyTorch (new in v1.2)
 
-Volt v1.1 targets **Vortex 3.0** ([release notes](RELEASE_NOTES.md)):
+<img src="docs/triton_pytorch.png" alt="Triton and PyTorch in Volt" width="400"/>
+
+Triton kernels and PyTorch programs reach Vortex through the same CuPBoP-Vortex front end as CUDA. Triton and PyTorch are not forked: both are the releases on PyPI. In the figure:
+- white: Triton and PyTorch as released;
+- orange: the parts v1.2 adds;
+- blue and green: the CuPBoP-Vortex and LLVM-Vortex parts of the overview above.
+
+- **Triton kernels:**
+  1. Triton's own compiler emits LLVM IR, as it would for an NVIDIA GPU.
+  2. The Triton backend `triton-vortex` adapts that IR to the Vortex build it targets (warp width, LLVM 20).
+  3. CuPBoP-Vortex translates the IR, as it translates CUDA. It lowers NVIDIA's inline PTX and intrinsics, puts `tl.dot` on the tensor core unit and generates the thread scheduling.
+  4. LLVM-Vortex generates the kernel.
+- **PyTorch programs:** the device `torch-vortex` keeps tensors in Vortex memory and runs `torch.compile` through stock Inductor. Inductor writes Triton kernels, which take the path above. Eager operators are compiled the same way on their first call.
+- **Matrix products:** they go to libvxblas, a cuBLAS v2 subset with SIMT and tensor-core kernels. CUDA programs that call cuBLAS can link it too.
+- **The Vortex build:** the backend reads the build it runs on (lanes, warps, cores, local memory, units) and decides the settings that depend on it. One compiler therefore serves differently configured Vortex builds.
+
+The Triton backend, the PyTorch device, libvxblas and their tests are in the `triton` submodule ([Triton_Vortex](https://github.com/cupbop/Triton_Vortex)); the Triton input of the translator is in the `cupbop` submodule. Docs [section 8](docs/8.Triton_PyTorch_vortex.md) has the components, examples, the test set and the limits.
+
+## Build and Test (Volt v1.2, Vortex 3.0)
+
+Volt v1.2 targets **Vortex 3.0** ([release notes](RELEASE_NOTES.md)):
 
 | Submodule | Branch | Commit |
 |---|---|---|
-| `vortex` | `master` (Vortex 3.0) | `50cb17454` |
+| `vortex` | `master` (Vortex 3.0) | `01d0ac750` + 2 patches applied by `build.sh` |
 | `pocl` | `vortex_3.x` (PoCL 7.0) | `5e06f2f44` |
-| `cupbop` | `vortex3.0` | `d289d365f` |
+| `cupbop` | `volt-v1.2` (CUDA and Triton input) | `17c2355` |
+| `triton` | `main` (Triton backend, PyTorch device, libvxblas, tests) | `28d2ce2` |
 | `llvm` | `vortex_3.x` (LLVM 20.1.8 + Volt divergence levels `-vortex-branch-opt`) | `ca6791f23` |
 
-Build and test everything (OpenCL through PoCL, CUDA through CuPBoP, both on SimX):
+Everything runs on SimX, the cycle-level simulator of Vortex: OpenCL through PoCL; CUDA, Triton and PyTorch through CuPBoP. No GPU is needed.
+
+### Requirements
+
+- **System:** Linux x86-64. The reference platform is Ubuntu 22.04.
+- **Packages:**
+  - the packages of `vortex/ci/install_dependencies.sh`, plus `libtinfo-dev zlib1g-dev libhwloc-dev`;
+  - CMake 3.x (not 4.x);
+  - Python 3.11 or newer for Triton and PyTorch (Ubuntu 22.04 ships 3.10).
+
+  Without sudo, one conda environment provides all of them. Both ways are in [step 2 of the tutorial README](tests/vortex26_tutorial/README.md#2-system-dependencies).
+- **Disk and network:** about 25 GB of disk. The build needs network access: it downloads the prebuilt Vortex toolchain, the CUDA 12.1 toolkit (4 GB, of which only the headers are used) and the PyTorch, Triton and NumPy wheels.
+- **Time:** on 32 cores:
+  - about 10 minutes to clone (most of it is the LLVM history);
+  - 40 minutes to build;
+  - 16 minutes for the three test sets.
+
+### Reproduce
 
 ```bash
-git clone --recurse-submodules https://github.com/vortexgpgpu/Volt.git
+git clone --recurse-submodules --branch v1.2 https://github.com/vortexgpgpu/Volt.git
 cd Volt/tests/vortex26_tutorial
-./build.sh          # LLVM, Vortex 3.0 + toolchain, PoCL, CuPBoP
-./run_opencl.sh     # 33 OpenCL benchmarks  -> total=33 pass=33 fail=0
-./run_cuda.sh       # 24 CUDA examples      -> total=24 pass=24 fail=0
+# install the dependencies (tutorial README step 2); if python3 is older than 3.11: export PYTHON=<python 3.11 or newer>
+./build.sh            # llvm vortex pocl cupbop triton; logs in logs/build_<step>.log
+./run_opencl.sh       # 33 OpenCL benchmarks          -> total=33 pass=33 fail=0
+./run_cuda.sh         # 24 CUDA examples              -> total=24 pass=24 fail=0
+./run_triton.sh       # 37 Triton and PyTorch cases   -> total=37 pass=37 fail=0
+./check_results.sh    # compare the three runs with the reference results
 ```
 
-- [tests/vortex26_tutorial/README.md](tests/vortex26_tutorial/README.md): dependencies, options, and the divergence levels (`VX_BRANCH_OPT` / `VORTEX_DIVERGENCE_OPT_LEVEL`).
-- [Documentation](docs/0.index.md): updated for Vortex 3.0. The tutorials (section 7: kernel/host function extension, shared-memory lowering, and the new tensor-core / wgmma / DXA tutorial) come with runnable scripts in `tests/vortex26_tutorial/tutorials`.
+Output of `check_results.sh` on a fresh clone (`torch_xfmr` can also match exactly):
+```
+opencl  opencl_<time>: results as in the reference 33/33; instrs same 30/30; cycles same 30/30
+cuda    cuda_<time>: results as in the reference 24/24
+triton  triton_<time>: results as in the reference 37/37; cycles same 21/22, within 2% 1 (torch_xfmr -0.04%)
+```
+
+- **The reference:** `tests/vortex26_tutorial/expected/` holds the results and the instruction and cycle counts of this release.
+  - SimX is deterministic: the same build gives the same counts.
+  - The PyTorch cases (`torch_*`) can move by up to 2% between runs. `check_results.sh` accepts that and lists any other change.
+- **Outputs:** each test set writes `logs/<set>_<time>/results.csv` and one log per test.
+
+- [tests/vortex26_tutorial/README.md](tests/vortex26_tutorial/README.md): dependencies, single build steps, options, the Triton/PyTorch flow (step 6) and the divergence levels (`VX_BRANCH_OPT` / `VORTEX_DIVERGENCE_OPT_LEVEL`).
+- [Documentation](docs/0.index.md):
+  - section 8 covers Triton and PyTorch;
+  - section 7 has the tutorials (kernel and host function extension, shared-memory lowering, tensor core / wgmma / DXA), with runnable scripts in `tests/vortex26_tutorial/tutorials`.
+
+> **Volt v1.1 (Vortex 3.0 tutorial 2026, without Triton/PyTorch):** use the `v1.1` tag.
 
 > **CC'26 artifact (Vortex 2.x, Volt LLVM 18):** use the `v1.0` tag (`git clone --recurse-submodules --branch v1.0 https://github.com/vortexgpgpu/Volt.git`) and follow [tests/cc26_ae/README.md](tests/cc26_ae/README.md). The "Build Toolchain (Vortex v2)" section below describes that version.
 
@@ -57,7 +117,7 @@ series = {CC '26}
 
 ## Build Toolchain (Vortex v2, 64-bit)
 
-> This section and "Test Toolchain" below apply to the CC'26 version (`v1.0` tag: Vortex 2.x, PoCL `volt`, Volt LLVM 18). For Vortex 3.0, see [Vortex 3.0 Support](#vortex-30-support-vortex-tutorial-2026).
+> This section and "Test Toolchain" below apply to the CC'26 version (`v1.0` tag: Vortex 2.x, PoCL `volt`, Volt LLVM 18). For Vortex 3.0, see [Build and Test (Volt v1.2, Vortex 3.0)](#build-and-test-volt-v12-vortex-30).
 
 ### 1. Folder structure
 

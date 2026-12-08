@@ -9,8 +9,12 @@
 [submodule "cupbop"]
 	path = cupbop
 	url = https://github.com/cupbop/CuPBoP_Vortex
-	branch = vortex3.0
+	branch = volt-v1.2
 [submodule "llvm"]
 	path = llvm
 	url = https://github.com/vortexgpgpu/llvm
 	branch = vortex_3.x
+[submodule "triton"]
+	path = triton
+	url = https://github.com/cupbop/Triton_Vortex
+	branch = main

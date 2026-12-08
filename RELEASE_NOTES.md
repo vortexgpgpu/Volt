@@ -1,5 +1,83 @@
 # Volt Release Notes
 
+## v1.2: Triton and PyTorch
+
+Volt v1.2 adds **Triton** kernels and **PyTorch** programs as front ends. They reach Vortex through CuPBoP-Vortex, like CUDA:
+1. Triton's own compiler emits LLVM IR, as it would for an NVIDIA GPU.
+2. CuPBoP-Vortex translates that IR.
+3. LLVM-Vortex generates the kernel.
+
+Triton 3.9 and PyTorch 2.15 are the releases on PyPI, unmodified, and no NVIDIA GPU is needed.
+
+- **Triton:** `@triton.jit` kernels, `triton.autotune`, `tl.dot` on the tensor core unit, and host tensor descriptors as DXA transfers.
+- **PyTorch:** the device `vortex`, in eager mode and with `torch.compile` through stock Inductor. Matrix products run on libvxblas, a cuBLAS v2 subset.
+- **The backend reads the Vortex build.** It takes the lanes, warps, cores, local memory and units from the build it runs on, and decides the settings that depend on them.
+- **Docs:** [section 8](docs/8.Triton_PyTorch_vortex.md), the build step `triton`, and the test set `run_triton.sh` (37 cases).
+
+### Components
+
+| Submodule | v1.1 | v1.2 |
+|---|---|---|
+| `vortex` | `master` `50cb174` | `master` `01d0ac750` + 2 patches (`tests/vortex26_tutorial/patches/vortex`) |
+| `pocl` | `vortex_3.x` `5e06f2f` | unchanged |
+| `cupbop` | `vortex3.0` `d289d36` | `volt-v1.2` `17c2355`: Triton input |
+| `triton` | - | new: [Triton_Vortex](https://github.com/cupbop/Triton_Vortex) `main` `28d2ce2`: Triton backend, PyTorch device, tests, libvxblas |
+| `llvm` | `vortex_3.x` `ca6791f` | unchanged |
+| toolchain | v3.0.1 | v3.0.1, pinned with `TOOLCHAIN_REV` (Vortex `01d0ac750` names v3.0.2) |
+
+### Quick start
+
+The requirements (packages, Python 3.11 or newer, disk, time) are in the [README](README.md#build-and-test-volt-v12-vortex-30).
+
+```bash
+git clone --recurse-submodules --branch v1.2 https://github.com/vortexgpgpu/Volt.git
+cd Volt/tests/vortex26_tutorial
+./build.sh            # LLVM, Vortex 3.0 + toolchain, PoCL, CuPBoP, Triton / PyTorch
+./run_opencl.sh       # total=33 pass=33 fail=0
+./run_cuda.sh         # total=24 pass=24 fail=0
+./run_triton.sh       # total=37 pass=37 fail=0
+./check_results.sh    # results, instruction and cycle counts against expected/
+```
+
+### Verified results (SimX)
+
+| Suite | SimX configuration | Result |
+|---|---|---|
+| OpenCL, `run_opencl.sh` (33 apps) | 4 cores × 16 warps × 32 threads, L2 | 33/33 |
+| CUDA, `run_cuda.sh` (24 apps, schedule 2) | 4 × 16 × 32, atomics, Zacas, L2 | 24/24 |
+| Triton and PyTorch, `run_triton.sh` (37 cases, two of them negative controls that must report FAIL) | 2 × 16 × 32, TCU, DXA, TFU, 64 KB local memory (`set_env_triton.sh`) | 37/37 |
+
+Tested on Ubuntu 22.04 (GCC 11.4) with the conda dependencies of `tests/vortex26_tutorial/README.md` §2 and Python 3.12:
+- **From a fresh clone:** the commands above, run as written on a new clone of this branch, with an empty `ccache`.
+- **Two LLVM builds:** `./build.sh` (LLVM built from the `llvm` submodule, default divergence level 8) and `./build.sh vortex pocl cupbop triton` (the prebuilt LLVM of the toolchain). Both give the same results and the same instruction and cycle counts.
+- **Reference results:** `tests/vortex26_tutorial/expected/` holds them, and `check_results.sh` compares a run with them.
+
+### LLVM
+
+`llvm` stays at `ca6791f` (v1.1), the pairing validated above. The later `vortex_3.x` commits up to `a0df07abb` include fixes for loads through stack pointers taken as uniform, warp-gather registers clobbered under divergence, RV64 GPRG2 spills and duplicated joins. CuPBoP-Vortex already works around these cases, so the test set passes without them. They are left for a release that moves Vortex and LLVM together.
+
+### Vortex patches
+
+`build.sh vortex` applies both patches to the `vortex` submodule, once:
+- `0001-simx-cache-replay-link-hold.patch`: a replay in the SimX L1 cache waits behind an in-flight request to the same word, as the RTL does (`replay_link_hold`). Without it, a load can read a stale value. This showed as `IPDOM stack is empty!` on some LayerNorm launches of schedule 1, and as a wrong FlashAttention result.
+- `0002-link64-tls-align16.patch`: the TLS image and the per-hart TLS stride are 16-byte aligned in `link64.ld`.
+
+### Other changes
+
+- `set_env.sh`:
+  - `TOOLCHAIN_REV=v3.0.1`.
+  - On Ubuntu 22.04 hosts that have a GCC 12 runtime but only GCC 11 C++ headers, clang picks GCC 12 and the CUDA host compiles stop on `<cmath>`. `set_env.sh` now sets `EXTRA_CLANG_FLAGS=--gcc-install-dir=...` to the newest GCC with headers.
+- `set_env_triton.sh`: the environment of the Triton flow (its SimX build, the Python environment, libvxblas, the CuPBoP options of the flow).
+- `run_triton.sh`, `triton_cases.txt`: the Triton and PyTorch test set. Each case runs in its own directory, so cases run in parallel.
+- `expected/`, `check_results.sh`: the reference results of this release and their check.
+- Docs:
+  - [section 8](docs/8.Triton_PyTorch_vortex.md) (new);
+  - the overview and index list the Triton and PyTorch front ends;
+  - `tests/vortex26_tutorial/README.md` has §6 (Triton and PyTorch), §7 (reference results) and three new troubleshooting items.
+  - The README lists the requirements, and the clone commands name the `v1.2` branch.
+
+---
+
 ## v1.1: Vortex 3.0 support (2026-10-31)
 
 Volt v1.1 moves the whole toolchain to **release Vortex 3.0**:

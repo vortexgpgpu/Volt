@@ -1,0 +1,55 @@
+From 01edaf78f2f8e98033f5479d6d75ef4073138584 Mon Sep 17 00:00:00 2001
+From: Chihyo Ahn
+Date: Sat, 31 Oct 2026 15:22:01 -0400
+Subject: [PATCH] kernel/link64.ld: align the TLS image start and the per-hart
+ TLS stride to 16 bytes
+
+__tls_block_size is the per-hart stride measured from __tdata_start. When .tdata
+starts at a 4-aligned address the stride picks up the .tbss ALIGN(8) padding
+(e.g. 44 bytes), so every odd hart's tp is 4-aligned and 8-byte TLS accesses
+trap with a misaligned memory access.
+
+Rebased onto upstream master: #435 (50cb17454) fixed the 8-byte case by
+aligning the .tdata start to 8 (.tdata : ALIGN(8)); __tbss_size was already
+ALIGN(SIZEOF(.tbss), 8) in v3.0. This raises the image start and the stride
+to 16 bytes on top of that, the TLS layout CuPBoP-Vortex is tested with.
+
+---
+ sw/kernel/scripts/link64.ld | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/sw/kernel/scripts/link64.ld b/sw/kernel/scripts/link64.ld
+index 2c9242394..4f19f4b63 100644
+--- a/sw/kernel/scripts/link64.ld
++++ b/sw/kernel/scripts/link64.ld
+@@ -97,7 +97,10 @@ SECTIONS
+   .gcc_except_table   : ONLY_IF_RW { *(.gcc_except_table .gcc_except_table.*) }
+   .exception_ranges   : ONLY_IF_RW { *(.exception_ranges*) }
+   /* Thread Local Storage sections  */
+-  .tdata	  : ALIGN(8)
++  /* Align the start of the TLS image to 16 bytes (upstream aligns it to 8): __tls_block_size below
++     is the per-hart stride measured from __tdata_start, and when .tdata is empty the linker drops
++     it, so an unaligned __tdata_start would skew __tbss_offset and every odd hart's tp. */
++  .tdata	ALIGN(16) :
+    {
+      PROVIDE_HIDDEN (__tdata_start = .);
+      *(.tdata .tdata.* .gnu.linkonce.td.*)
+@@ -115,11 +118,10 @@ SECTIONS
+   /* Per-hart stride for the TLS image, which spans .tdata + .tbss.
+      vx_start.S places each hart's TLS block this far apart; using
+      __tbss_size alone made adjacent harts' images overlap by
+-     __tbss_offset bytes. .tdata is aligned like .tbss: when it is empty
+-     the linker drops it and the TLS image starts at .tbss, so an unaligned
+-     __tdata_start would skew __tbss_offset and the stride off the 8-byte
+-     boundary that every hart's tp must keep. */
+-  PROVIDE(__tls_block_size = __tbss_offset + __tbss_size);
++     __tbss_offset bytes. The stride is rounded up to 16 bytes so that every
++     hart's tp keeps the 16-byte image alignment, not only the 8 bytes
++     that __tbss_size guarantees. */
++  PROVIDE(__tls_block_size = ALIGN(__tbss_offset + __tbss_size, 16));
+   .preinit_array    :
+   {
+     PROVIDE_HIDDEN (__preinit_array_start = .);
+-- 
+2.34.1
+

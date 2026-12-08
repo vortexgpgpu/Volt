@@ -2,7 +2,7 @@
 # Build the Vortex 3.0 tutorial toolchain: LLVM (vortex_3.x + Volt divergence optimizations),
 # Vortex 3.0 (+ prebuilt toolchain v3.0.x), PoCL (vortex_3.x) and CuPBoP (vortex3.0).
 #
-#   ./build.sh                 # all steps: llvm vortex pocl cupbop
+#   ./build.sh                 # all steps: llvm vortex pocl cupbop triton
 #   ./build.sh pocl cupbop     # only the given steps (in the given order)
 #   ./build.sh vortex pocl cupbop   # skip the LLVM build: use the prebuilt LLVM of the Vortex toolchain
 #                                   # (no -vortex-branch-opt; see README.md)
@@ -19,7 +19,7 @@ mkdir -p "$LOG_DIR" "$TOOL_DIR"
 
 echo "Volt: $PRJ   tools: $TOOL_DIR"
 STEPS=("$@")
-[ ${#STEPS[@]} -eq 0 ] && STEPS=(llvm vortex pocl cupbop)
+[ ${#STEPS[@]} -eq 0 ] && STEPS=(llvm vortex pocl cupbop triton)
 
 banner() { printf '\n==================== %s ====================\n' "$*"; }
 
@@ -78,6 +78,17 @@ build_llvm() {
 #-----------------------------------------------------------------------------#
 build_vortex() {
   banner "Vortex 3.0 ($(git -C "$VORTEX_HOME" describe --tags --always))"
+  # Vortex patches of this release (patches/vortex/*.patch, see README.md): applied once, skipped when already in the tree
+  local p
+  for p in "$SCRIPT_DIR"/patches/vortex/*.patch; do
+    [ -f "$p" ] || continue
+    if git -C "$VORTEX_HOME" apply --reverse --check "$p" 2>/dev/null; then
+      echo "patch already applied: $(basename "$p")"
+    else
+      git -C "$VORTEX_HOME" apply "$p"
+      echo "patch applied: $(basename "$p")"
+    fi
+  done
   mkdir -p "$VORTEX_BUILD"
   cd "$VORTEX_BUILD"
   ../configure --xlen=64 --tooldir="$TOOL_DIR" --prefix="$VORTEX_INSTALL"
@@ -200,11 +211,47 @@ build_cupbop() {
   echo "CuPBoP build done: $CuPBoP_PATH/build"
 }
 
+#-----------------------------------------------------------------------------#
+# 4. Triton and PyTorch: the Triton backend, the PyTorch device and libvxblas of the triton submodule (triton/)
+#    A SimX build with the configuration of this flow ($VORTEX_CONFIGS_TRITON, set_env_triton.sh), a Python virtual
+#    environment with Triton, the CPU wheels of PyTorch and the two packages, and libvxblas for that build.
+#-----------------------------------------------------------------------------#
+build_triton() {
+  source "$SCRIPT_DIR/set_env_triton.sh"
+  banner "Triton / PyTorch (triton $(git -C "$TRITON_VORTEX_REPO" log -1 --format=%h), cupbop $(git -C "$CuPBoP_PATH" log -1 --format=%h))"
+  [ -x "$CuPBoP_PATH/build/compilation/kernelTranslator" ] \
+    || { echo "ERROR: CuPBoP is not built, run './build.sh cupbop' first"; exit 1; }
+
+  # SimX build of the flow ($VORTEX_PATH_TRITON)
+  SLURM_CPUS_PER_TASK=$JOBS cupbop_v3_ensure_simx "$VORTEX_PATH_TRITON" "$VORTEX_CONFIGS_TRITON"
+
+  # Python: PyTorch 2.15 has wheels for Python 3.11 and newer
+  local py=${PYTHON:-python3}
+  "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+    || { echo "ERROR: $py is $("$py" -V 2>&1); PyTorch $TORCH_VERSION needs Python 3.11 or newer (PYTHON=python3.12 ./build.sh triton)"; exit 1; }
+  [ -x "$TRITON_VENV/bin/python" ] || "$py" -m venv "$TRITON_VENV"
+  "$TRITON_VENV/bin/pip" install -q --upgrade pip
+  "$TRITON_VENV/bin/pip" install -q "torch==$TORCH_VERSION" --index-url https://download.pytorch.org/whl/cpu
+  "$TRITON_VENV/bin/pip" install -q "triton==$TRITON_VERSION" "numpy==$NUMPY_VERSION"
+  "$TRITON_VENV/bin/pip" install -q "$TRITON_VORTEX_REPO/triton-vortex" "$TRITON_VORTEX_REPO/torch-vortex"
+
+  # libvxblas for this build (its kernel variants next to libvxblas.so)
+  make -C "$TRITON_VORTEX_REPO/vxblas" -j"$JOBS" VORTEX_BUILD="$VORTEX_PATH_TRITON" VORTEX_HOME="$VORTEX_HOME" OUT="$VXBLAS_BUILD"
+
+  # smoke test: one Triton kernel on SimX against its CPU reference
+  local d=$LOG_DIR/smoke_triton
+  rm -rf "$d" && mkdir -p "$d"
+  ( cd "$d" && TRITON_CACHE_DIR=$d/triton_cache TRITON_VORTEX_BUILD_DIR=$d/vxbuild \
+      "$TRITON_VENV/bin/python" "$TRITON_VORTEX_REPO/tests/triton/suite.py" vecadd n=4096 ) | tee "$d/out.log" | tail -1
+  grep -q '"verdict": "PASS"' "$d/out.log" || { echo "ERROR: Triton smoke test failed ($d/out.log)"; exit 1; }
+  echo "Triton / PyTorch build done: $TRITON_VENV, $VORTEX_PATH_TRITON, $VXBLAS_LIB"
+}
+
 for step in "${STEPS[@]}"; do
   case $step in
-    llvm|vortex|pocl|cupbop)
+    llvm|vortex|pocl|cupbop|triton)
       "build_$step" 2>&1 | tee "$LOG_DIR/build_$step.log" ;;
-    *) echo "unknown step: $step (expected: llvm vortex pocl cupbop)"; exit 1 ;;
+    *) echo "unknown step: $step (expected: llvm vortex pocl cupbop triton)"; exit 1 ;;
   esac
 done
 

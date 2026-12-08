@@ -1,0 +1,108 @@
+From 4749244ec16c4ed8f11c81cb25d3b4649ab5efea Mon Sep 17 00:00:00 2001
+From: Chihyo Ahn
+Date: Wed, 18 Nov 2026 16:03:17 -0500
+Subject: [PATCH] simx/cache: hold a replay behind a same-word in-pipe Core
+ request (RTL replay_link_hold)
+
+A replay leaves the MSHR when it enters the bank
+pipe; a same-word Core request already in the pipe with a write on either side then finds no chain
+at pipe exit and completes as a fresh access, so a write-through store merges into the line before
+the older chained load reads it (WAR inversion), and the same window inverts load-after-store and
+store-after-store. Master's admission-time coalescing does not cover it: write-through stores are
+exempt from it and a draining pure-load chain captures no arrivals. The RTL holds the replay for
+this case (replay_link_hold in VX_cache_bank.sv); SimX now does the same, and holds the fill with it
+so the chain is not re-armed mid-drain. The in-pipe line mirror gains the word address and whether
+the request writes. A fill-forward fix behind an older in-pipe store is not needed: master already
+holds a fill while a same-line Core request is in the pipe.
+
+---
+ sim/simx/mem/cache.cpp | 45 ++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 41 insertions(+), 4 deletions(-)
+
+diff --git a/sim/simx/mem/cache.cpp b/sim/simx/mem/cache.cpp
+index 4e64a407b..b0ed5c5e2 100644
+--- a/sim/simx/mem/cache.cpp
++++ b/sim/simx/mem/cache.cpp
+@@ -1006,8 +1006,10 @@ private:
+ 
+     // 1) replay: one chain entry leaves per tick — when the fill-forward
+     // drain completed the head this tick, this slot goes to new core
+-    // requests instead
+-    if (mshr_.has_ready_reqs() && !fwd_consumed) {
++    // requests instead; held while a same-word request that must link behind
++    // it is still in the pipe (replayLinkHold)
++    const bool replay_hold = this->replayLinkHold();
++    if (mshr_.has_ready_reqs() && !fwd_consumed && !replay_hold) {
+       // A chain whose sector is partial cannot serve a load or AMO: park at
+       // that head and refetch the sector; the rest of the chain waits.
+       if (chain_partial_) {
+@@ -1040,7 +1042,7 @@ private:
+     bool fill_held = false;
+     uint32_t held_set_id = 0;
+     uint64_t held_addr_tag = 0;
+-    if (!this->mem_rsp_in.empty() && !fwd_active_) {
++    if (!this->mem_rsp_in.empty() && !fwd_active_ && !replay_hold) {
+       auto &mem_rsp = this->mem_rsp_in.peek();
+ #if VX_CFG_EXT_A_ENABLED
+       // Non-LLC AMO passthrough response: forward straight to core
+@@ -1332,7 +1334,9 @@ private:
+       if (!is_amo_passthru) {
+         ++pending_mshr_size_;
+         pipe_core_lines_.push_back({params_.addr_set_id(core_req.addr),
+-                                    params_.addr_tag(core_req.addr)});
++                                    params_.addr_tag(core_req.addr),
++                                    core_req.addr >> config_.W,
++                                    bank_req.write || memop_is_atomic(bank_req.op)});
+       }
+ #if VX_CFG_EXT_A_ENABLED
+       if (is_amo_passthru) ++pending_amo_probes_;
+@@ -2265,6 +2269,8 @@ private:
+   struct pipe_line_t {
+     uint32_t set_id;
+     uint64_t addr_tag;
++    uint64_t word_addr; // addr >> W: the word this request touches (replay hold)
++    bool     rw;        // store or atomic
+   };
+   std::vector<pipe_line_t> pipe_core_lines_;
+ 
+@@ -2277,6 +2283,37 @@ private:
+     return false;
+   }
+ 
++  // RTL replay_link_hold (VX_cache_bank.sv): the next replay leaves the MSHR
++  // while a same-word Core request with a write on either side is still in
++  // the pipe. That request finds no chain at pipe exit and completes as a
++  // fresh access, so a write-through store merges into the line before the
++  // older chained load reads it (the load returns the younger value: WAR
++  // inversion), and the same window inverts load-after-store and
++  // store-after-store. Admission-time coalescing does not cover it:
++  // write-through stores are exempt, and a draining pure-load chain captures
++  // no arrivals. Hold the replay (and the fill, which would re-arm the chain)
++  // until the request has left the pipe and linked behind it. Read-after-read
++  // and disjoint words stay unheld. Ported from vx-l1fix e1c16eadf.
++  bool replayLinkHold() const {
++    if (pipe_core_lines_.empty() || mshr_.full()) {
++      return false;
++    }
++    const auto *head = mshr_.peek_next_replay();
++    if (head == nullptr) {
++      return false;
++    }
++    const auto &replay = head->bank_req;
++    const bool replay_rw = replay.write || memop_is_atomic(replay.op);
++    const uint64_t word_addr = replay.addr >> config_.W;
++    for (const auto &l : pipe_core_lines_) {
++      if (l.word_addr == word_addr && (replay_rw || l.rw)) {
++        DT(3, this->name() << " replay-hold: " << replay);
++        return true;
++      }
++    }
++    return false;
++  }
++
+   // The pipe is in order, so the oldest match is the request leaving it.
+   void pipeLineErase(uint32_t set_id, uint64_t addr_tag) {
+     for (auto it = pipe_core_lines_.begin(); it != pipe_core_lines_.end(); ++it) {
+-- 
+2.34.1
+

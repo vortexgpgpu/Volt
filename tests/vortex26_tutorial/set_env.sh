@@ -15,6 +15,9 @@ _VX26_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export PRJ="$(cd "$_VX26_DIR/../.." && pwd)"
 export TOOL_DIR="$PRJ/tools"
 export TOOLDIR=$TOOL_DIR
+# Prebuilt toolchain revision for ci/toolchain_install.sh. Vortex 01d0ac750 asks for v3.0.2 in VERSION; this flow and its
+# Triton/PyTorch results use v3.0.1 (llvm-vortex = clang 20). Already-installed components are not downloaded again.
+export TOOLCHAIN_REV=${TOOLCHAIN_REV:-v3.0.1}
 
 # ---------------------------------------------------------------- Vortex 3.0
 export VORTEX_HOME=$PRJ/vortex
@@ -58,6 +61,23 @@ if [ -f "$CuPBoP_PATH/ci/rg-ci-setup-v3.sh" ]; then
   umask "$_vx26_saved_umask"   # rg-ci-setup-v3.sh sets umask 002 for the shared CI tree
 else
   echo "WARN: $CuPBoP_PATH/ci/rg-ci-setup-v3.sh not found (is the cupbop submodule checked out?)" >&2
+fi
+
+# ---------------------------------------------------------------- host C++ headers for clang
+# CuPBoP's examples compile the CUDA host code with clang (examples/common.mk). On Ubuntu 22.04, /usr/lib/gcc/x86_64-linux-gnu/12
+# can exist (libgcc-12) without the libstdc++ 12 headers; clang then picks GCC 12 and stops on <cmath>. Point it at the newest
+# GCC whose C++ headers are installed. EXTRA_CLANG_FLAGS set by the user is kept.
+if [ -z "${EXTRA_CLANG_FLAGS:-}" ] && [ -d /usr/lib/gcc/x86_64-linux-gnu ]; then
+  _vx26_gcc=$(ls /usr/lib/gcc/x86_64-linux-gnu | sort -V | tail -1)
+  if [ -n "$_vx26_gcc" ] && [ ! -d "/usr/include/c++/$_vx26_gcc" ]; then
+    for _vx26_v in $(ls /usr/lib/gcc/x86_64-linux-gnu | sort -Vr); do
+      if [ -d "/usr/include/c++/$_vx26_v" ]; then
+        export EXTRA_CLANG_FLAGS="--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/$_vx26_v"
+        break
+      fi
+    done
+  fi
+  unset _vx26_gcc _vx26_v
 fi
 
 # ---------------------------------------------------------------- PATH / libraries

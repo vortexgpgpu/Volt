@@ -1,0 +1,42 @@
+# Triton and PyTorch cases for run_triton.sh: <id> <runner> <args...> [expect=FAIL]
+# runners: suite (triton/tests/triton/suite.py), cov (tests/triton/coverage.py), desc (tests/triton/desc.py: host tensor
+#          descriptors), tut (tests/triton/tutorial_<name>.py), torch (tests/torch/cases.py: torch.device("vortex") and torch.compile).
+# Each case compares with a CPU reference. expect=FAIL marks a negative control: the reference is perturbed, so the case must
+# report FAIL (the check can tell a wrong result). cyctol=<%> is for comparing cycle counts between runs and is ignored here.
+vecadd           suite vecadd n=65536
+vecadd_neg       suite vecadd n=65536 negctl=1 expect=FAIL
+cast16           suite cast16 n=5000
+persist          suite persist n=50000
+rowred           suite rowred rows=64 cols=1000
+matmul128        suite matmul m=128
+matmul256_w4     suite matmul m=256 warps=4
+matmul128_neg    suite matmul m=128 negctl=1 expect=FAIL
+softmax          suite softmax rows=64 cols=1024
+layernorm        suite layernorm rows=64 cols=1024
+attn128          suite attn seq=128
+attn128_causal   suite attn seq=128 causal=1
+cov_math0        cov math0
+cov_math5        cov math5
+cov_math6        cov math6
+cov_int          cov int
+cov_atomic_f32   cov atomic_f32
+cov_atomic_cas   cov atomic_cas
+cov_cumsum       cov cumsum
+cov_sort         cov sort
+cov_argmax       cov argmax
+cov_trans        cov trans
+cov_descriptor   cov descriptor
+cov_dot_f32      cov dot_f32
+cov_dot_i8       cov dot_i8
+desc_mm256       desc mm M=256 N=256 K=256 stages=2 BM=32 BN=32 BK=32 warps=4
+desc_mm512_s3    desc mm M=512 N=512 K=512 stages=3 BM=64 BN=64 BK=32 warps=4
+desc_mm1024_w1   desc mm M=1024 N=1024 K=1024 stages=1 BM=32 BN=32 BK=32 warps=1
+desc_copy        desc copy M=256 N=256
+desc_scale       desc scale M=256 N=256
+desc_attn256     desc attn S=256 stages=2
+tut_add          tut add
+tut_softmax      tut softmax
+torch_elem       torch elem cyctol=2
+torch_mlp        torch mlp cyctol=2
+torch_xfmr       torch xfmr b=2 s=64 d=128 nh=4 cyctol=2
+torch_gemm_tri   torch gemm gemm=triton cyctol=2
